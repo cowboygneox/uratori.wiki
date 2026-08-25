@@ -16,6 +16,7 @@ docker run -p 8080:8080 \
 | [Setup](Setup) | Deploying the container: environment, database, token, health, upgrades. |
 | [HTTP & websocket API](HTTP-API) | Every route and frame, with request and response shapes. |
 | [The definition language](Language) | Writing `.fig`: groups, filters, measures, figures, readings, projections. |
+| [The built-in UI](UI) | The investigation surface at `/ui/`: definitions as written, dependency traces, facts, and the activity log. |
 
 These pages are rendered from
 [`docs/`](https://github.com/cowboygneox/uratori/tree/main/docs) on every
