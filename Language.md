@@ -14,7 +14,7 @@ a screen.
 
 Definitions compile against a [`Schema`](Concepts) -- the host's one-time
 declaration of which fact kinds exist, which field carries a record's name,
-and which settings dials a definition may read. Source reaches the engine
+and which field carries its link. Source reaches the engine
 over `PUT /definitions` (see [the HTTP API](HTTP-API)), where a definition
 that does not compile is refused whole, in the checker's own words.
 
@@ -38,7 +38,7 @@ shop_order "o3"    { "ref": "B-7", "courier_id": "c2", "status": "delivered" }
 The correlations are already in the data -- each order's `courier_id` names a
 courier's key -- but nothing yet says what those fields *mean*. That is
 what a definition declares. The host has told the engine the two kinds,
-`shop_order` and `shop_courier`, and one dial, `limits.carrying.over`:
+`shop_order` and `shop_courier`:
 
 ```
 group shop_order.carried_by from courier_id
@@ -55,7 +55,7 @@ figure shop_courier.carrying:
         count(mine)
 
     band:
-        when value >= limits.carrying.over then "over"
+        when value >= 3 then "over"
         otherwise "ok"
 ```
 
@@ -63,8 +63,13 @@ Reading it back: the group puts every order in a bucket per courier --
 `o1` and `o2` land in Aki's, `o3` in Bo's; the filter holds whichever orders
 are not yet delivered, which excludes `o3`. The figure intersects the two for
 each courier and counts what is left, so Aki reads 2 and Bo reads 0 -- a
-measured nought, not a blank -- and the band turns each count into a word by
-comparing it against a dial the host declared. The `#` line above the header
+measured nought, not a blank -- and the band turns each count into a word.
+Three is written here because it is part of what this definition claims; a
+threshold that varies -- per courier, per month, set by somebody and moved
+later -- is a **figure** the band names instead, computed from the records
+that set it. It is never a control living outside the data: the number that
+decides whether a reader should worry is the last one that should be
+unciteable. The `#` line above the header
 is the figure's **explanation** -- attached by the compile, served wherever
 the number is cited, and required. Push another order at the engine and Aki's
 count moves; push `o1`'s delivery and it moves back. Nothing else needs
@@ -136,7 +141,7 @@ The pieces:
 - **Strings** are double-quoted, on one line, with `\` escaping the next
   character.
 - **Numbers** are unsigned literals like `3` or `0.25`. There are no negative
-  literals; a negative threshold lives in a settings dial, and a negative
+  literals; a negative threshold is a figure that holds one, and a negative
   value comes out of subtraction.
 - **Names** may contain dots, and the dot is meaningful. Every declaration is
   named `<fact kind>.<name>` -- `shop_courier.carrying` -- because a citation
@@ -312,9 +317,9 @@ compares every version.
 group shop_order.carried_by from courier_id
 filter shop_order.open where status != "delivered"
 filter work_issue.sized where estimate_seconds is set
-filter work_issue.stuck where status_changed_at older than thresholds.longWipDays
+filter work_issue.stuck where status_changed_at older than 14 days
 group work_issue.assigned_to from assignee_account_id through team_person.accounts.account_id
-group code_change.merged_by_day from (author_account_id through team_person.accounts.account_id, merged_at by day in tenant.timezone)
+group code_change.merged_by_day from (author_account_id through team_person.accounts.account_id, merged_at by day in team_person.timezone)
 filter code_review.approved keyed as code_change where was_approved == true
 ```
 
@@ -372,27 +377,52 @@ difference would move a coverage figure when an operator cleared a box rather
 than when anybody estimated anything. A boolean `false` counts as **present**,
 because somebody answered.
 
-**Age**: `where updated_at older than thresholds.staleChangeDays` (and
-`younger than`). Membership is decided by how long ago a moment was, in whole
-days, against a dial. This is **the one clock a stored figure may read**, and
-it is fenced differently from a clock measure rather than by the same rule: a
-clock measure decays every second, but membership does not -- a record crosses
-this line once, on a knowable day, and until it does the answer is unchanged.
-The question is not "is this value decaying" but "how long may the crossing go
-unnoticed", and the answer is *until the next full pass*. That only holds
-because every dial these clauses may name is in days; the unit is fixed
-precisely so the unsafe version cannot be written. A record whose moment
-cannot be read is in **no** age bucket -- an absent timestamp is not evidence
-of age.
+**Age**: `where updated_at older than 3 days` (and `younger than`).
+Membership is decided by how long ago a moment was, in whole days. This is
+**the one clock a stored figure may read**, and it is fenced differently from
+a clock measure rather than by the same rule: a clock measure decays every
+second, but membership does not -- a record crosses this line once, on a
+knowable day, and until it does the answer is unchanged. The question is not
+"is this value decaying" but "how long may the crossing go unnoticed", and the
+answer is *until the next full pass*. That only holds because the threshold is
+in days; the unit is fixed precisely so the unsafe version cannot be written.
+A record whose moment cannot be read is in **no** age bucket -- an absent
+timestamp is not evidence of age.
 
-The dial an age clause names must be one of the schema's **bucket settings**
-(see [Settings dials](#settings-dials) below), because turning it re-buckets a
-tenant's whole history.
+Where the line is not the same for every record, it is read off the record's
+**owner**:
+
+```
+filter code_change.idle where updated_at older than stale_days from repo_id through code_repo.id
+```
+
+-- the same join a projection field writes, one construct along. Each
+repository declares its own staleness, and the threshold is a fact like every
+other number.
+
+This is the position a dial was hardest to remove from, and it is worth saying
+why the answer is a join rather than a figure. Everywhere else a threshold
+that varies is a figure looked up by subject; a filter has no subject. It runs
+over records *before* anything buckets them by person or site, so there is
+nothing to look a goal up by -- and a figure that could feed a filter would be
+a cycle, since the filter decides the population the figure is computed over.
+What a record does have is its owner.
+
+**A join that matches no record is not in the filter.** Never a default and
+never the whole population: an owner nobody has collected yet is a threshold
+nobody has stated. The same for a record naming two owners -- two staleness
+rules and no way to choose, which is the projection join's rule one construct
+along.
+
+Moving the owner's record moves the line for every record under it, and the
+incremental path cannot see that from the records themselves -- so a write to
+a kind an age filter reads through **escalates the pass to a full one**,
+exactly as a write to an identity-hop kind does.
 
 ### Composite groups: time buckets and pairs
 
 ```
-group code_change.merged_by_day from (author_account_id through team_person.accounts.account_id, merged_at by day in tenant.timezone)
+group code_change.merged_by_day from (author_account_id through team_person.accounts.account_id, merged_at by day in team_person.timezone)
 group code_change.authored_in   from (author_account_id through team_person.accounts.account_id, connection_id)
 ```
 
@@ -406,14 +436,45 @@ dimension. Because `@` joins the halves, a key value containing `@` is refused
 outright rather than encoded -- a subject that decomposes into the wrong pair
 is silent, and a refusal is not.
 
-`by day` truncates an instant to a calendar day. `in tenant.timezone` names
-*whose* calendar: the **name** of a bucket setting, never its value, because
-one compiled plan is shared by every tenant. Naming the dial is also what
-makes the dependency derivable, so turning it re-buckets automatically rather
-than on the day somebody remembers. A bare `by day` means UTC, and that is a
-choice a definition makes rather than a default it falls into -- two figures
-on one card, one cut by UTC days and one by the tenant's, would be two rows
-headed "30" measuring two different months.
+`by day` truncates an instant to a calendar day. `in team_person.timezone`
+names *whose* calendar: a **field on the subject's record**, read for the
+subject a bucket belongs to. A bare `by day` means UTC, and that is a choice a
+definition makes rather than a default it falls into -- two figures on one
+card, one cut by UTC days and one by somebody's own, would be two rows headed
+"30" measuring two different months.
+
+It used to be a tenant dial, and a dial meant one calendar for a whole board:
+a courier in Tokyo and one in London had their days cut on somebody else's
+midnight, and the number under "yesterday" was about a period neither of them
+worked.
+
+**Subject-scoped rather than record-scoped**, and that is the load-bearing
+choice. Read off the record being bucketed, a subject's sequence could mix
+calendars -- some of a courier's days cut in Tokyo, some in Berlin, depending
+on where each order came from -- and a reading walks that sequence counting
+back positions, so its window would be a span of no particular calendar. Read
+off the subject, every bucket in one subject's sequence is cut the same way.
+
+Three things follow, and the first is the price:
+
+- **One record shared by two subjects lands on two different dates.** An
+  08:00 UTC merge is the 25th in Tokyo and the 24th in London, and it is not
+  the engine's place to pick. So a composite group is no longer a plain cross
+  product of its parts: the time part is computed against the subject the
+  bucket is being filed under.
+- **A subject with no calendar recorded is in no bucket.** Never UTC as a
+  fallback: a subject nobody has said a calendar for has no calendar, and
+  defaulting one files their history under days they never worked, with
+  nothing on the board to say so.
+- **Moving a subject's calendar refiles their whole history**, and the
+  records themselves do not move -- so the change stream over them says
+  nothing. The kind carrying a calendar is treated exactly as a kind a group
+  resolves *through*: a write to one escalates the pass to a full one.
+
+The consequence a reader sees is on the [reading](#reading----evaluated-never-stored)
+side: "the last thirty days" covers a different thirty dates for each
+subject, so each window reports its own bounds and its own calendar, and the
+response carries one over the top only where every subject agrees.
 
 ### The bucket rules
 
@@ -462,7 +523,7 @@ them across the change would file a month's count under a day's key.
 The **selective rules** are the same family, deliberately partial:
 
 ```
-group shop_order.first_monday_drops from (courier_id, delivered_at by first monday of month in tenant.timezone)
+group shop_order.first_monday_drops from (courier_id, delivered_at by first monday of month in shop_courier.timezone)
 ```
 
 `by <ordinal> <weekday> of month` -- `first` through `fifth`, `monday`
@@ -619,7 +680,7 @@ Two structural rules, both refused with the failure named:
 ### `calculate`
 
 The expression language, whose leaves a sentence can always name: a set's
-size, a measure over a set, a bound figure, a literal, a settings dial.
+size, a measure over a set, a bound figure, another figure, a literal.
 
 - `count(mine)` -- how many records the set holds. A count of an empty bucket
   is a real nought, not an absence.
@@ -649,9 +710,28 @@ size, a measure over a set, a bound figure, a literal, a settings dial.
   not compete, so `max(a, nothing)` is `a` -- is wrong in this engine, because
   a missing value means *not computed*, never "the subject has none of it";
   the engine writes a real nought for anybody who genuinely has none.
-- A dotted name (`thresholds.wip.over`) reads a settings dial declared in the
-  schema's **figure settings**; a bare name reads a binding from `depends` or
-  `combine`.
+- A dotted name reads **another figure**, at this subject's own key -- a
+  scalar lookup, not a second population, and it is how a calculation reaches
+  a number it did not compute itself. A bare name reads a binding from
+  `depends` or `combine`.
+
+  It exists because the two blocks did not cover the case between them.
+  `depends` gives a population and cannot reach a stored value; `combine`
+  gives a stored value and cannot count records; and a figure has one or the
+  other. So "how much room is left before this courier's limit" -- a count
+  of records measured against a stored number -- was unwritable. The gap did
+  not show while a threshold could be a dial, and taking dials away is what
+  put it in the way.
+
+  The named figure must be declared earlier and share this figure's scope,
+  and a sequenced one is read at its coordinate (`goal:{bucket}`) exactly as
+  in a band. It becomes an ordinary **read**: this figure is rebuilt when the
+  one it names moves, and sorts after it. That is the difference from a band,
+  which only re-words -- and it is why the two are tracked apart.
+
+  A dotted name that resolves to no figure is refused, and the refusal
+  carries the rewrite for the case that used to work: a definition's numbers
+  come from facts, or from what the definition says outright.
 
 ### The `when` ladder
 
@@ -829,7 +909,7 @@ once it has *ever* appeared, and is absent until then.
 
 ```
     band:
-        when value >= thresholds.wip.over then "over"
+        when value >= team_person.wip_limit then "over"
         otherwise "ok"
 ```
 
@@ -839,27 +919,56 @@ word on screen sourced from a definition the page never named -- found by
 scanning the library for whatever banded this one -- is exactly the
 untraceable number this engine exists to end.
 
-Three rules keep it a band rather than a second calculation hiding in the
-same block, and one property makes it cheap:
+**The threshold is a fact.** A rung compares against a literal or against
+another **figure**, and never against a tenant dial. A dial was a number the
+host set on a settings page, outside the fact stream, cited by nothing -- so
+on a card where every figure could be traced to the records behind it, the
+one part that decided whether a reader should worry could not be. Naming a
+figure makes the threshold an answer like any other: computed from the
+records that set it, carried forward across the buckets nobody moved it in
+(see [on-change data](#on-change-data-carried-forward)), versioned, and
+citable. A literal stays legal because a number written in the definition is
+not a control outside it: the reader can see it, and moving it forks the
+version like any other semantic change.
 
-- The only binding in scope is **`value`** -- this figure's own answer.
-  Reading a set or a source here would be a second calculation sharing the
-  first one's name and version.
+The rules that keep it a band rather than a second calculation hiding in the
+same block:
+
+- The only *binding* in scope is **`value`** -- this figure's own answer.
+  Reading a set or a `combine` source here would be a second calculation
+  sharing the first one's name and version.
+- A threshold figure must **share this figure's scope, dimension and
+  grain**, and answer in the **same unit**. The join is subject-key equality:
+  a monthly number is stored under `c1@2026-07` and so is a monthly goal, so
+  the comparison lands on the same coordinate by construction. Days compare
+  against days and months against months, and a mismatch is refused at
+  compile time rather than left to produce keys that never meet -- which
+  would band every row unknown, reading as missing data rather than as a
+  wrong definition. The unit rule is the same argument one layer along: both
+  sides are numbers by the time the ladder sees them, so a duration judged
+  against a count runs and is wrong by 86,400.
+- A **sequenced** threshold is named at the coordinate -- `goal:{bucket}` --
+  and an unsequenced one bare. Bare over a sequence would have to pick a
+  bucket, and whichever it picked would be a fabrication.
 - Every rung must answer a **word**. A rung answering a number would reach a
   screen as an unexplained integer in a column of words.
 - A figure whose value is a word or a list **cannot be banded** -- there is
   nothing to compare, so every subject would fall through to the bottom rung,
   silently.
+- **An absent threshold withholds the word**, exactly as an absent value
+  does. A month before anybody set a goal has no goal, and a nought sits
+  comfortably under every comparison.
 - It is **evaluated when the figure is served and stored nowhere**: the
-  ladder is pure over the value and the tenant's dials, so turning a
-  threshold re-bands the board on the next request instead of forcing a
-  rebuild. It *is* in the version hash -- a figure that starts banding
-  differently is a different definition -- and that costs nothing, because no
-  stored value hangs off it.
+  ladder is pure over the value and the goals beside it, so a goal moving
+  re-bands the board on the next request instead of forcing a rebuild. It
+  *is* in the version hash -- a figure that starts banding differently is a
+  different definition -- and that costs nothing, because no stored value
+  hangs off it.
 
-The dials a band reads must be figure settings, and they are tracked
-separately from the calculation's dials, so a dial only the band reads never
-forces a rebuild of values it did not affect.
+The figures a band names are tracked separately from the ones a calculation
+reads, and the split is what makes the cheapness real: a goal moving
+**re-serves** this figure without **rebuilding** it, and a host asking "what
+must recompute when this figure moves?" must not be told about a band.
 
 ---
 
@@ -885,7 +994,7 @@ fact setting_change:
     set_by as text
 
 filter setting_change.target where setting == "target_minutes"
-group setting_change.by_month from (site_id, set_at by month in tenant.timezone)
+group setting_change.by_month from (site_id, set_at by month in site.timezone)
 
 # The target in force each month: the latest one set within the month,
 # carried across the months where nobody changed it.
@@ -1079,8 +1188,8 @@ unrepresentable. A coordinate one side holds and the other does not answers
 an **absence** there -- never a nought, and never a shift.
 
 The same selector works in a `band:` rung, comparing this figure's value
-against another figure at the same coordinate. A settings dial keeps its
-bare spelling, so bare-means-scalar and selector-means-sequenced are
+against another figure at the same coordinate. Bare means one value per
+subject and a selector means one per coordinate, so the two shapes are
 visually distinct by construction.
 
 **There is no `:{bucket - 1}`.** Offsets are refused in the grammar, because
@@ -1143,7 +1252,10 @@ There are two kinds, told apart by what `depends` binds.
 # How long this person's changes took to merge.
 reading team_person.to_merge(range):
     display "{team_person} time to merge"
-    band low against flow.leadTimeDays
+
+    band:
+        when value > team_person.lead_time_goal then "over"
+        otherwise "ok"
 
     depends:
         merged = team_person.time_to_merge in range
@@ -1212,9 +1324,9 @@ order lands in its day, its month and its quarter -- and each cut is its
 own declaration:
 
 ```
-group shop_order.drops_by_day     from (courier_id, delivered_at by day in tenant.timezone)
-group shop_order.drops_by_month   from (courier_id, delivered_at by month in tenant.timezone)
-group shop_order.drops_by_quarter from (courier_id, delivered_at by quarter in tenant.timezone)
+group shop_order.drops_by_day     from (courier_id, delivered_at by day in shop_courier.timezone)
+group shop_order.drops_by_month   from (courier_id, delivered_at by month in shop_courier.timezone)
+group shop_order.drops_by_quarter from (courier_id, delivered_at by quarter in shop_courier.timezone)
 
 # Deliveries per courier per day.
 figure shop_courier.daily_drops:
@@ -1272,7 +1384,10 @@ a mean of means, weighting each person equally instead of each record.
 # Review asks waiting on this person right now.
 reading team_person.pending_reviews():
     display "{team_person} pending reviews"
-    band low on count against flow.pendingReviews
+
+    band on count:
+        when value > team_person.queue_limit then "over"
+        otherwise "ok"
 
     depends:
         waiting = code_review_request.waiting_seconds over (code_review_request.asked_of:{team_person} & code_review_request.pending)
@@ -1403,40 +1518,48 @@ the floor.
 ### `band`
 
 ```
-    band low against flow.leadTimeDays
-    band low on count against flow.pendingReviews
-    band low against ack.responseMinutes in minutes
+    band:
+        when value > site.target_month then "over"
+        otherwise "ok"
+
+    band on sum:
+        when value < site.quota_month then "under"
+        when value < site.stretch_month then "met"
+        otherwise "beaten"
 ```
 
-Which dial decides whether the number reads good, watch or poor, and which
-direction is good: `low` means lower is better (a wait, a latency), `high` is
-for a share. Declared in the definition rather than applied by the reader,
-because banding in two places is how a card reads one word while a sort
-weighs the same subject differently, with list order the only symptom. The
-dial must be one of the schema's **reading settings**, and its value is a
-two-edged band, `{good, poor}`.
+The same ladder a figure bands with, one stratum along -- `value` is the
+statistic being judged, and the thresholds are figures or literals. Declared
+in the definition rather than applied by the reader, because banding in two
+places is how a card reads one word while a sort weighs the same subject
+differently, with list order the only symptom.
 
-`on <statistic>` names which statistic is coloured -- the mean when
+`on <statistic>` names which statistic the verdict is about -- the mean when
 unwritten, and the named one must be one the reading actually calculates
 (including the default: a band over a worst-only reading colours nothing, and
-a permanently grey row reads as missing data rather than a broken
-definition).
+a permanently wordless row reads as missing data rather than a broken
+definition). It cannot name `series` or `delta`, which are a cell per bucket
+rather than a number.
 
-`in <unit>` is what the *threshold* is written in -- `minutes`, `hours` or
-`days`, days when unwritten. It matters the first time a healthy value is
-single digits of minutes: in days the tightest threshold anybody would type
-is 1, so every row bands good and the column is decoration. It is in the
-version hash, because the same numbers read in minutes are a band 1,440
-times tighter, and a colour change under a version claiming nothing moved is
-the one thing a content-addressed version must not do. `on count` bands the
-count directly and refuses a time unit -- a count of things has no time in
-it; left to the duration path, a count of 3 becomes 3/86400 against a
-threshold in days and every queue bands good for ever.
+**A threshold figure is read over the same window, through the same
+statistic.** `on sum` bands the window's total, so the goal is totalled
+across the identical buckets; `on mean` compares mean against mean. Any other
+rule compares a span against a point -- six months of deliveries beside one
+month of target -- which reads plausibly and is wrong by the length of the
+window. It follows that the goal must be **time-keyed at the source figure's
+own grain**, and the checker refuses anything else: a window is a span of
+that figure's buckets, so a goal cut a different way has labels the window
+never selects. A **live** reading has no window at all, so its threshold is
+one value per subject and a sequenced figure is refused there.
 
-There is no `work_hours` unit. It once existed, resolved to exactly 3,600
-seconds, and was therefore a synonym for `hours` with documentation claiming a
-working day mattered and nothing that made it -- removed rather than left as
-a lie. Doing it properly is a working calendar, not a scale factor.
+There is no direction and no unit. The direction was a second vocabulary for
+what the comparison operator already says. The unit existed because a dial is
+a bare number that does not know what it measures, so the definition had to
+say whether 5 meant minutes or days -- and getting it wrong banded every row
+good for ever at 1,440 times the intended threshold. A figure carries its own
+unit and the checker compares the two, so the mistake is unwritable rather
+than refused. What is hashed is the ladder itself, and `on` unless it is the
+default.
 
 ---
 
@@ -1514,9 +1637,10 @@ looks like a complete one:
   group read whole looks for a bucket keyed by the empty string and
   finds nothing; a scoped bucket (`:{...}`) has no row to be scoped by.
 - **No age filters.** Age buckets are resolved against the clock at reindex
-  time, and no figure pointer covers a filter only a `from` reads -- moving
-  the dial it names would change who is on the page with nothing rebuilding
-  it.
+  time, and no figure pointer covers a filter only a `from` reads -- so the
+  page would show a population as old as the last pass, and moving the
+  threshold its owner declares would change who is on the page with nothing
+  rebuilding it.
 - **The filter's id space must be the projection's kind.** Ids from another
   space match no record of this kind, so every row would be filtered away
   with nothing thrown.
@@ -1578,7 +1702,8 @@ ever. Day-keyed and `across` figures are refused for the same
 one-value-per-row reason.
 
 `band of <figure>` binds the *word* the figure's own `band:` block answers,
-as a `level`, derived at serve time from the value and the live dials. It is
+as a `level`, derived at serve time from the value and the goals that
+figure's band names. It is
 a second spelling rather than a binding that appears automatically beside
 every read, because a name in scope that appears nowhere in the text is the
 thing this language is arranged against -- and it is refused over a figure
@@ -1587,13 +1712,19 @@ gated on it would silently never fire.
 
 ### `value` -- derived per row
 
-The figure expression language again -- arithmetic, `max`/`min`, ladders,
-settings dials (the schema's **projection settings**) -- over the row's own
-bindings, plus the one construct legal only here:
+The figure expression language again -- arithmetic, `max`/`min`, ladders --
+over the row's own bindings, plus the one construct legal only here:
 
 ```
         age_days in days = days from status_changed to now
 ```
+
+**A threshold here is a `read:`**, not a dial. A row value or a flag
+condition comparing against a number that varies binds the figure holding it
+above and compares against that column; a number that does not vary is
+written where the reader can see it. A dotted name that names no figure is
+refused with the rewrite, for the reason a band's was: a dial moved which
+rows earned a flag with nothing in the row to say so.
 
 `days from <moment> to <moment>` is signed calendar days between two
 instants, either of which may be `now`. It is the clock, and the rule the
@@ -1897,41 +2028,33 @@ did not change -- keeps its version.
 
 ---
 
-## Settings dials
+## No settings
 
-A definition never contains a tenant's numbers. It names **dials** --
-`thresholds.wip.over`, `tenant.timezone`, `flow.leadTimeDays` -- and the
-host's schema declares which dials exist, their defaults, and *where* a
-definition may read each one. The name, never the value, is compiled into the
-plan: one plan is shared by every tenant, and naming the dial is what makes
-the dependency derivable, so turning it recomputes exactly what read it.
+A definition never contains a tenant's numbers. Where a number varies it is a
+**fact** -- a figure computed from the records that set it. Where it does not,
+it is written in the definition, visible to the reader and hashed into the
+version.
 
-The schema splits the dials into **four lists, by what turning the dial
-costs** (see [Concepts](Concepts) for the host's side of this):
+**Nothing reads a dial, and there is nowhere left to set one.** The lists a
+schema declares are accepted and dropped, so a host need not empty them to
+deploy; `PUT /tenants/{t}/settings` is gone. Each list held one kind of
+number, and each of those is a fact now:
 
-| List | Named by | Turning it costs |
+| List | Held | Reads it now |
 |---|---|---|
-| bucket settings | a group's `by day in ...` and a filter's `older/younger than ...` | re-bucketing a tenant's whole history |
-| figure settings | a figure's `calculate` and `band:` | recomputing one value per subject |
-| reading settings | a reading's `band ... against ...` | nothing -- a reading stores nothing |
-| projection settings | a projection's or summary's values and flag conditions | nothing |
+| `figure_settings` | the numbers a calculation compared against | a figure named outright, or a literal |
+| `reading_settings` | a band's threshold | a figure named in the ladder, or a literal |
+| `project_settings` | a row value's or a flag's threshold | a figure bound with `read:`, or a literal |
+| `bucket_settings` | a calendar, and an age filter's threshold | a field on the subject's record; a field on the owner's, or a number of days |
 
-The lists exist so a definition cannot write a dial into a position the
-engine cannot afford to honour -- and so the expensive lists stay short and
-deliberate. The checker refuses a dial named from the wrong position, with
-the list of what is allowed.
+A dial named from any of those positions is refused, with the rewrite in the
+message.
 
-Two shapes of dial: a scalar, and a **band** -- `{good, poor}`, one dial with
-two edges, read whole by `band ... against ...`. One path is reserved rather
-than declared: `tenant.hoursPerDay`, which the renderer divides by to print
-an effort as days; a host that renders efforts carries it in its defaults.
-
-A dial a definition names that resolves to nothing **raises** rather than
-falling back to something plausible -- the definition said which dial it
-wanted, so there is nothing to guess, and a fallback would produce values,
-numbers and evidence all about the wrong thing. A dial *set to nought* is a
-value somebody chose, distinct from an unset one; the invalidation machinery
-honours that distinction, so zeroing a threshold rebuilds what read it.
+No path is reserved any more. `tenant.hoursPerDay` was the last one: the
+renderer divided an effort by it to print "1d" instead of "8h", which made
+the length of a working day something a tenant set from a form and every
+effort on every board move when they did. An effort renders in hours, which
+needs nothing from anybody.
 
 ---
 
@@ -1966,10 +2089,10 @@ What *is* hashed, and why each one had to be:
 | the full spec of every measure it names | the same integer reading "5d" or "5" is a scale change |
 | the calculation, ladders and all | it is the number |
 | `across` | one value per subject becomes one per pair; the stored values mean something else |
-| a figure's `band:` ladder and the dials it names | the band is one of the answers the figure gives -- and it costs nothing to move, since no value is stored under it |
+| a figure's `band:` ladder, thresholds and all | the band is one of the answers the figure gives -- and it costs nothing to move, since no value is stored under it. A named figure hashes as a figure, distinctly from a settings path of the same spelling, so the two can never be swapped under a version claiming nothing moved |
 | a rollup's **source version** | redefine the parts and the total must rebuild, or it reads a number derived from a definition that no longer exists |
 | a reading's statistics and `requires` floor, written or defaulted | a floor applied at read time would let two engines render one version differently |
-| a band's direction, dial, `on` (unless the default mean) and unit (unless the default days) | the same threshold in minutes is a band 1,440 times tighter |
+| a reading's band ladder and its `on` (unless the default mean) | the band is the verdict, and a reading that starts wording it differently is a different definition |
 | a projection's fields, joins, reads (including whether a read is `band of`), values, sort and limit | a join decides *which record* a path is read off; `band of X` and `X` are different columns off one figure |
 | a projection's flag templates | a flag's sentence is the whole content of that row |
 | a summary's counts, totals, values, flags and its **projection's version** | rename what a row value means and every count moves |
@@ -2100,9 +2223,27 @@ The ones most worth recognising, in the checker's own words:
 - *"summary ... binds 'x', which is already a value of ..."* / *"Only a
   number may be summed"* / *"...reads 'x', which nothing binds"* -- the
   summary's namespace and typing rules.
-- *"...is not a setting a group may name. Those are: ..."* (and the
-  filter, calculation, band and projection variants) -- the four settings lists, each
-  enforced at the position that pays its cost.
+- *"...is not a setting a group may name. Those are: ..."* -- the one
+  surviving settings list, enforced at the position that pays its cost.
+- *"... is a dotted name, so it reads a tenant dial"* on an age filter --
+  refused at lex time, with both answers: read the threshold off the record's
+  owner, or write the number of days.
+- *"...band compares against "x", which is a tenant dial"* -- a threshold
+  outside the fact stream is the one number on a card nothing can cite. The
+  refusal carries the rewrite, because an author staring at a definition that
+  worked yesterday needs to be told what to write instead.
+- *"...band compares against F, which holds one value per day where this
+  figure holds one per month"* -- a band and the number it judges share a
+  bucketing. Left to compile, the two subject keys never meet and every row
+  bands unknown.
+- *"...answers a share and its band compares against F, which answers a
+  count"* -- both are numbers by the time the ladder sees them, so the
+  comparison runs and is wrong by whatever the units differ by.
+- *"...band compares against F bare, and it holds one value per month"* --
+  name the coordinate: `F:{bucket}`.
+- *"a band is a ladder now, not a direction and a dial"* -- the retired
+  `band low against <dial> in minutes` clause, refused at lex time with the
+  rewrite.
 - *"bundle ... names X as a figure, but it is a projection"* -- a member is
   written under its own keyword, so what travels is never a surprise.
 - *"bundle ... names X, which is time-keyed... declare a reading over it"* /

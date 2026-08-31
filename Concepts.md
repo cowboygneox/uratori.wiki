@@ -67,14 +67,13 @@ about the world is a class of bug the object exists to make unwritable.
   "kinds": ["shop_courier", "shop_order"],
   "name_fields": {"shop_courier": "name", "shop_order": "ref"},
   "url_fields": {"shop_order": "url"},
-  "figure_settings": ["limits.carrying.over"],
-  "defaults": {"tenant": {"hoursPerDay": 8}, "limits": {"carrying": {"over": 3}}}
+  "defaults": {}
 }
 ```
 
 (As JSON because that is the wire: this exact document is what `PUT /schema`
 takes. `GET /schema` answers it back with every absent list made explicit --
-`bucket_settings: []` and friends -- so a diff against what you sent compares
+`name_fields: {}` and friends -- so a diff against what you sent compares
 shapes, not omissions.)
 
 Four things live here, and each is a decision the host owns:
@@ -91,14 +90,12 @@ Four things live here, and each is a decision the host owns:
   members carry one so a reader can walk from a cited record to the source
   system. Declared rather than guessed, because a field that happens to be
   called `url` is a host convention the engine was never taught.
-- **Settings lists** declare which dials definitions may read -- four lists,
-  split by cost. More on these [below](#settings-dials).
-- **Defaults** are the shipped settings document, the base every tenant's
-  sparse overrides are completed against.
 
-One dial path is reserved rather than declared: `tenant.hoursPerDay`, which
-the renderer divides by to print an *effort* (seconds of working time) as
-days. A host that renders efforts must carry it in `defaults`.
+There is no fourth thing. A schema used to carry **settings lists** -- which
+dials a definition could read, in which position -- and **defaults**, the
+document those were completed against. Every number a definition needs comes
+from a fact now, or is written in the definition; the keys are accepted and
+dropped, so a host mid-migration is not refused.
 
 ### Or declare the facts in the language
 
@@ -123,8 +120,8 @@ fact shop_courier:
     name as text
 ```
 
-The schema document then carries **settings and defaults alone**, and the
-compile refuses a schema that also declares kinds: one world, one door.
+The schema document then carries nothing at all, and the compile refuses a
+schema that also declares kinds: one world, one door.
 What the fuller declaration buys -- field existence and type checks on every
 path a definition reads, verification of every record that arrives, and a
 schema a reader can trace a number back to -- is
@@ -162,7 +159,7 @@ figure shop_courier.load_band:
         carrying = shop_courier.carrying
 
     calculate:
-        when carrying >= limits.carrying.over then "over"
+        when carrying >= 3 then "over"
         otherwise "ok"
 ```
 
@@ -181,8 +178,8 @@ they are plumbing, not numbers a reader meets.
   is never a bare float of unknown meaning.
 - **Figures** are stored, per-subject values, recomputed incrementally as
   facts move. `carrying` counts each courier's open orders; `load_band` is a
-  figure built *on* a figure (the `combine` block), banding the count against
-  a settings dial.
+  figure built *on* a figure (the `combine` block), turning the count into a
+  word.
 - **Readings** summarise a time-keyed figure over windows -- spans of
   integer positions in the figure's own bucket sequence, counted back from
   the anchor: "orders delivered over the last 30 days" (`30` on a
@@ -340,48 +337,44 @@ computed values, pointers and settings are all keyed by tenant; the schema
 and the definitions are not. Two tenants running the same definition are
 running *the same definition* -- the content hash says so -- and what differs
 per tenant is only which version it has computed and what its dials are set
-to. There is no per-tenant code path anywhere, which is what makes "this
-tenant sees a different number" always answerable by data: different facts,
-or a different dial.
+to. There is no per-tenant code path anywhere, and no per-tenant
+configuration either, which is what makes "this tenant sees a different
+number" always answerable the same way: different facts.
 
-## Settings dials
+## No settings
 
-Definitions read named dials -- `limits.carrying.over` in the banding figure
-above -- and tenants set them. Two design decisions carry the weight here.
+There is nothing here to configure, and that is the point.
 
-**A tenant's stored settings are sparse; completion happens once, at the
-boundary.** A tenant's document contains only what an operator changed. Every
-calculation needs a complete document, so the engine merges the tenant's
-document over `schema.defaults` exactly once, at its front door. Everything
-below assumes a complete document and *raises* on a missing dial: a
-definition named the dial, so there is nothing to guess, and a fallback would
-band every subject against a number nobody chose. (Two layers each applying
-defaults is also how an evaluation and an invalidation come to disagree about
-what a dial is set to -- one boundary means one truth.)
+Every number a definition needs is a **fact** -- another figure, computed
+from the records that set it -- or is written in the definition, where a
+reader can see it and where moving it forks the version like any other change
+to what the definition says. A band's threshold, a calculation's, a row
+value's, a flag's; the calendar a group cuts its buckets on; the line an age
+filter draws. All of them.
 
-**Dials are declared in four lists, split by what turning one costs:**
+There used to be four lists of dials, split by what turning one cost, and a
+defaults document to complete a tenant's sparse overrides against. The
+machinery was careful -- fingerprints on every pointer so a moved dial
+rebuilt exactly what read it, a boundary where sparse became complete so two
+layers could not disagree -- and all of it existed to make one thing safe
+that should not have existed. On a card where every number can be traced to
+the records behind it, a dial was the one input that could not be: it moved
+the answer with nothing in the evidence to say so, and the number it moved
+hardest was the one deciding whether a reader should worry.
 
-| List | Read from | Moving it invalidates |
-|---|---|---|
-| `bucket_settings` | a group's `by day in ...` and a filter's `older/younger than ...` | the buckets of every grouping that reads the dial -- day boundaries moved, so those memberships are suspect (each grouping's stamp carries a fingerprint of its dials, so the untouched rest stay built) |
-| `figure_settings` | figure calculations | one stored value per subject, for each figure naming the dial |
-| `reading_settings` | reading statistics and bands | nothing stored -- the next read evaluates under the new dial |
-| `project_settings` | projection values and flags | nothing stored -- rows are assembled when asked |
-
-The split is not bookkeeping: merging any two lists would let a definition
-write a dial into a position the engine cannot honour. And the pointer each
-tenant carries includes a *fingerprint* of the dials that definition names,
-so moving `limits.carrying.over` rebuilds `shop_courier.load_band` and
-nothing else -- and a dial explicitly set to its default fingerprints
-identically to an unset one, so a no-op save costs no rebuild.
+A schema still accepts the retired keys and drops them, so a host deploying
+mid-migration finds them inert rather than refused. `PUT /tenants/{t}/settings`
+is gone, and so is the table behind it -- existing deployments keep theirs,
+unread.
 
 ## Results
 
 Every answer -- served over HTTP or pushed over the websocket -- is one
 `Result`, and the same object on either transport. The envelope carries the definition's `version` (the citation),
-`at` (one evaluation instant for the whole response), the tenant's calendar
-`zone`, the `unit` (so a renderer never guesses whether 28,800 seconds is
-"8h" of wall-clock or "1d" of working time), and `subjects`: one row per
+`at` (one evaluation instant for the whole response), the `zone` its
+subjects' buckets are cut in where they share one, the `unit` (so a renderer never guesses whether 28,800 seconds is
+wall-clock or working time -- both print as "8h", and they are not the same
+quantity), and `subjects`: one row per
 subject, id, frozen name and value together, in the server's order -- a
 screen does not sort, because sorting is a calculation and the sort key is a
 definition's answer.
@@ -389,9 +382,9 @@ definition's answer.
 Numbers travel twice, deliberately: `value` (the magnitude, for anything
 positional -- a bar's width, a marker's offset) and `display` (the text a
 reader sees, rendered by the server). Rendering is on the server because
-rendering a duration or an effort is a *division*, against a dial the client
-must not hold -- a client that knows `hoursPerDay` is one step from banding
-against a threshold. Band levels are the same story: a `level` is a word from
+rendering a duration is a *division* -- and a client dividing seconds into
+hours is one step from comparing them against a threshold, which is the
+banding-in-two-places failure below. Band levels are the same story: a `level` is a word from
 the definition, mapped to a colour by the renderer and never re-derived from
 a number, because banding in two places is how a card reads Watch while a
 sort weighs the same person as Good.
