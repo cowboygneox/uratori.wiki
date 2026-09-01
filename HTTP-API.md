@@ -806,14 +806,15 @@ Top level:
 
 `unit` is one of `count`, `duration`, `effort`, `share`, `days`, `level`,
 `moment`. The distinction that matters: `duration` is wall-clock and `effort`
-is working time. Both render in hours, so 28,800 seconds reads "8h" either
-way -- but they are not the same quantity, and the unit travels so a renderer
-never treats them as one. (An effort used to render as "1d" against a
-`tenant.hoursPerDay` dial. It was the last number on a screen a tenant could
-move from a form, and hours say the same thing without a reader having to
-find out whose working day the engine had in mind.)
+is working time. Both render in hours, so they agree at 28,800 seconds ("8h"
+either way) and part company above a day: 144,000 seconds is "1.7d" as a
+duration and "40.0h" as an effort. They are not the same quantity, and the
+unit travels so a renderer never treats them as one. (An effort used to render
+as "1d" against a `tenant.hoursPerDay` dial. It was the last number on a screen
+a tenant could move from a form, and hours say the same thing without a reader
+having to find out whose working day the engine had in mind.)
 
-### `state`, and the four ways an answer can be missing
+### `state`, and the three ways an answer can be missing
 
 `state` is a tagged union on `ok`:
 
@@ -832,7 +833,6 @@ rather than a fabricated zero.
 |---|---|
 | `never-computed` | This tenant has never run this definition. A new board, or the window between a deploy and the next pass. |
 | `behind-deploy` | Values exist, at an **older version** of the definition. They are not shown, because a number computed by a definition that no longer exists is worse than a dash. Run a pass to recompute. |
-| `setting-moved` | A dial the definition names has changed and the rebuild has not finished; the stored values describe the old dial. |
 | `nothing-collected` | The definition ran, and nothing it reads holds anything. A board with no source connected -- as opposed to a team whose queue is genuinely empty, which is a *measured* answer with real subjects and real zeroes. |
 
 The last distinction matters more than it looks: a fully-backfilled tenant

@@ -126,8 +126,8 @@ The pieces:
   run of `#` lines directly above a declaration is attached by the compile as
   that declaration's explanation -- the customer-facing definition of the
   number, a product surface rather than a code comment, served wherever the
-  number is cited. Every figure, reading, projection and summarise is refused
-  without one, in these words: *"figure shop_courier.carrying has no
+  number is cited. Every `fact`, `figure`, `reading`, `projection` and
+  `summarise` is refused without one, in these words: *"figure shop_courier.carrying has no
   explanation. Write `#` comment lines directly above the declaration -- they
   are the customer-facing definition, rendered wherever the number is cited,
   and a figure nobody can read is the thing this language exists to
@@ -157,15 +157,17 @@ The pieces:
 - **Strings** are double-quoted, on one line, with `\` escaping the next
   character.
 - **Numbers** are unsigned literals like `3` or `0.25`. There are no negative
-  literals; a negative threshold is a figure that holds one, and a negative
-  value comes out of subtraction.
+  literals, because `-` is already two operators here -- subtraction and set
+  difference -- and `mine -3` would be a difference or a literal depending on
+  a space. A negative value comes out of a subtraction; a negative threshold
+  is written the other way up (`when value + 100 < 0`).
 - **Names** may contain dots, and the dot is meaningful. Every declaration is
   named `<fact kind>.<name>` -- `shop_courier.carrying` -- because a citation
   is `name@version` and the prefix says what the definition is about. Inside
-  an expression, a *dotted* name is a settings path, a group or a filter,
-  and a *bare* name is something the definition bound above; nothing else can produce
-  either shape, so a typo is reported with the list of what was actually
-  bound.
+  an expression, a *dotted* name is a group, a filter, another figure, or a
+  field on the subject's own record, and a *bare* name is something the
+  definition bound above; nothing else can produce either shape, so a typo is
+  reported with the list of what was actually bound.
 
 **One namespace covers all nine declaration kinds.** Two definitions sharing a
 name would make a citation ambiguous, so the checker refuses the second
@@ -405,16 +407,25 @@ in days; the unit is fixed precisely so the unsafe version cannot be written.
 A record whose moment cannot be read is in **no** age bucket -- an absent
 timestamp is not evidence of age.
 
-Where the line is not the same for every record, it is read off the record's
-**owner**:
+Where the line is not the same for every record, it comes off a record --
+either the one being filtered, or its **owner**:
 
 ```
-filter code_change.idle where updated_at older than stale_days from repo_id through code_repo.id
+filter code_change.stale where updated_at older than grace_days
+filter code_change.idle  where updated_at older than stale_days from repo_id through code_repo.id
 ```
 
--- the same join a projection field writes, one construct along. Each
-repository declares its own staleness, and the threshold is a fact like every
-other number.
+The first reads a column the record is already holding. The second is the
+same join a projection field writes, one construct along: each repository
+declares its own staleness, and the threshold is a fact like every other
+number.
+
+The bare form exists because the join was the only one, and reaching a
+column on the record itself meant writing a *self-join* -- `older than
+grace_days from ref through code_change.ref`, pairing a record with itself.
+The other two positions a threshold appears in read a bare field off the
+subject already; this one demanded ceremony to reach a number that was
+already there.
 
 This is the position a dial was hardest to remove from, and it is worth saying
 why the answer is a join rather than a figure. Everywhere else a threshold
@@ -423,6 +434,10 @@ over records *before* anything buckets them by person or site, so there is
 nothing to look a goal up by -- and a figure that could feed a filter would be
 a cycle, since the filter decides the population the figure is computed over.
 What a record does have is its owner.
+
+**A record with no line on it is in no filter**, and neither is one holding
+two -- the same rule the bare field read has everywhere else. A record nobody
+has drawn a line for is not a record whose line is nought.
 
 **A join that matches no record is not in the filter.** Never a default and
 never the whole population: an owner nobody has collected yet is a threshold
@@ -452,17 +467,36 @@ dimension. Because `@` joins the halves, a key value containing `@` is refused
 outright rather than encoded -- a subject that decomposes into the wrong pair
 is silent, and a refusal is not.
 
-`by day` truncates an instant to a calendar day. `in team_person.timezone`
-names *whose* calendar: a **field on the subject's record**, read for the
-subject a bucket belongs to. A bare `by day` means UTC, and that is a choice a
-definition makes rather than a default it falls into -- two figures on one
-card, one cut by UTC days and one by somebody's own, would be two rows headed
-"30" measuring two different months.
+`by day` truncates an instant to a calendar day. `in ...` names *whose*
+calendar, and it takes either shape a threshold does:
+
+- **`in team_person.timezone`** -- a field on the subject's record, read for
+  the subject a bucket belongs to. This is the one to reach for whenever
+  subjects genuinely differ, and everything below is about it.
+- **`in "Asia/Tokyo"`** -- one calendar for every subject, written where a
+  reader can see it. The argument is the one that keeps a literal threshold
+  legal: a value in the definition is not a control outside it, because the
+  reader can see it and moving it forks the version. It is refused at compile
+  time if it is not a real zone -- unlike a record's, where an unusable value
+  is a fact about one subject and the board goes on without them.
+
+A bare `by day` means UTC, and that is a choice a definition makes rather than
+a default it falls into -- two figures on one card, one cut by UTC days and
+one by somebody's own, would be two rows headed "30" measuring two different
+months.
 
 It used to be a tenant dial, and a dial meant one calendar for a whole board:
 a courier in Tokyo and one in London had their days cut on somebody else's
 midnight, and the number under "yesterday" was about a period neither of them
-worked.
+worked. The written form is not that dial coming back. A dial varied
+invisibly, from a form, with nothing on the card to cite; this is in the
+source, in the version, and in the trace.
+
+For a board that shares one calendar the field form was a real cost, and the
+showcase paid it: thirty-two franchises each carrying `"America/New_York"`,
+with a comment saying the league keeps one clock -- so a team missing the
+value fell into no bucket, and a typo on one record was a one-record way to
+empty a figure.
 
 **Subject-scoped rather than record-scoped**, and that is the load-bearing
 choice. Read off the record being bucketed, a subject's sequence could mix
@@ -481,7 +515,11 @@ Three things follow, and the first is the price:
 - **A subject with no calendar recorded is in no bucket.** Never UTC as a
   fallback: a subject nobody has said a calendar for has no calendar, and
   defaulting one files their history under days they never worked, with
-  nothing on the board to say so.
+  nothing on the board to say so. A value that is not a usable zone name
+  counts as none -- `"PST"`, a typo, an empty template. As a dial this was one
+  value with one write door to validate at; as a field it is uncontrolled
+  provider data on every roster record, and `timezone as text` accepts
+  anything.
 - **Moving a subject's calendar refiles their whole history**, and the
   records themselves do not move -- so the change stream over them says
   nothing. The kind carrying a calendar is treated exactly as a kind a group
@@ -600,12 +638,12 @@ construction, so it needs no unit.
 what that number *is*: `in effort` for seconds of working time, `in count`
 for a tally. Required rather than defaulted, because the same integer means
 different things -- a default of `count` prints an estimate as `144000`, a
-default of `effort` prints a tally of reopens as `5d`, and neither throws.
-Note that **`effort` is not a synonym for `duration`**: a duration is
-wall-clock, so 28,800 seconds is eight hours; effort is working time,
-rendered against the tenant's working day, so the same 28,800 seconds is one
-day. Both renderings are right about their own quantity and one number cannot
-have both. A field holding several numbers, or a numeric *string*, reads as
+default of `effort` prints a tally of five reopens as `0.0h`, and neither
+throws. Note that **`effort` is not a synonym for `duration`**: a duration is
+wall-clock and effort is working time. Both render in hours, so they agree at
+eight and part company above a day -- 144,000 seconds is `1.7d` as a duration
+and `40.0h` as an effort, because a working week is forty hours and nobody
+means "one and two-thirds days" by it. One number cannot be both. A field holding several numbers, or a numeric *string*, reads as
 nothing -- first-wins would answer with whichever value the provider happened
 to order first.
 
@@ -640,8 +678,8 @@ figure team_person.wip:
         count(mine)
 
     band:
-        when value >= thresholds.wip.over then "over"
-        when value >= thresholds.wip.warn then "warn"
+        when value >= team_person.wip_over then "over"
+        when value >= team_person.wip_warn then "warn"
         otherwise "ok"
 ```
 
@@ -650,8 +688,8 @@ kind of subject it is one-value-per. It requires an explanation (the `#` lines
 above it -- the definition a reader is shown), a `display` template (the
 sentence a movement is reported under) and a `calculate` block. A figure over
 records also declares `depends`; one built only on other figures needs no
-group at all, and takes its subjects from what it reads. `unit`, `band` and
-`combine` are optional.
+group at all, and takes its subjects from what it reads. `unit` and `band`
+are optional.
 
 The `display` template is prose, written by convention with the scope kind,
 the `across` kind for a split figure, and `{value}` as placeholders --
@@ -733,7 +771,7 @@ size, a measure over a set, a bound figure, another figure, a literal.
   not take a name one of its scope's fields already has -- one spelling
   answering two things is what this language exists to refuse, and it is
   refused where the collision is made rather than where it is read. A bare
-  name reads a binding from `depends` or `combine`.
+  name reads a binding from `depends`.
 
   **`shop_courier.max_orders`** -- the field -- is the short road, and the one
   most thresholds want: a number somebody typed onto a record. It costs no
@@ -751,7 +789,7 @@ size, a measure over a set, a bound figure, another figure, a literal.
 
   Either way a calculation can now reach a number it did not compute itself,
   which the two blocks did not cover between them: `depends` gives a
-  population and cannot reach a value, `combine` totals parts and cannot
+  population and cannot reach a value, and a rollup totals parts and cannot
   count records. "How much room is left before this courier's limit" was
   unwritable.
 
@@ -759,8 +797,8 @@ size, a measure over a set, a bound figure, another figure, a literal.
 
 ```
     calculate:
-        when wip >= thresholds.wip.over then "over"
-        when wip >= thresholds.wip.warn then "warn"
+        when wip >= team_person.wip_over then "over"
+        when wip >= team_person.wip_warn then "warn"
         otherwise "ok"
 ```
 
@@ -813,13 +851,26 @@ A figure built on another figure inherits its unit from **the binding it
 actually reads**, not from whichever binding happens to carry an inheritable
 one.
 
-### `combine` -- adding up a split figure's parts
+### `sum(<figure>)` -- adding up a split figure's parts
 
 ```
 # Open changes, all sources together.
 figure team_person.open_mrs:
     display "{team_person} open changes"
 
+    calculate:
+        sum(team_person.open_mrs_by_source)
+```
+
+A rollup totals the parts of a figure split `across` a dimension, so that **a
+total and its parts cannot disagree**: there is one count, and this adds it
+up. Agreement by construction is worth more than two independent counts held
+together by a test.
+
+This was a block, and the block was four lines and a name for one operation
+whose only legal consumer was the `sum` immediately below it:
+
+```
     combine:
         sources = team_person.open_mrs_by_source over data_connection
 
@@ -827,22 +878,17 @@ figure team_person.open_mrs:
         sum(sources)
 ```
 
-`combine` totals the parts of a figure split `across` a dimension, so that **a
-total and its parts cannot disagree**: there is one count, and this adds it
-up. Agreement by construction is worth more than two independent counts held
-together by a test.
+Neither half said anything the calculation could not. `over <kind>` restated
+what the source already declares -- and a second place to write it is a first
+place for the two to disagree. The binding was an alias for a value used once,
+immediately. So a rollup is written where every other operation is written,
+and the block is refused with the line it becomes.
 
-`over <kind>` is not optional. It was, and the version without it bound one
-figure's value to a name -- an alias, declared above the single line that used
-it, for something a calculation can now say directly. What is left is the
-rollup, which is a genuinely different operation: many values in, one out.
-
-Both mistakes around it fail quietly, so both are refused by name. A bare read
-of a dimensioned figure would take whichever part sorts first; a rollup of an
-undimensioned one would total a single value and look right for ever. The
-checker also holds `over` against the source's own `across`, so a source later
-split across something else fails the build here rather than quietly changing
-what this is a total of.
+Both mistakes around it still fail quietly, so both are still refused by name.
+A bare read of a dimensioned figure would take whichever part sorts first; a
+rollup of an undimensioned one would total a single value and look right for
+ever. And a figure may roll up one source: a rollup's members are addresses
+carrying no figure name, so two would be indistinguishable once stored.
 
 The rules around it:
 
@@ -961,7 +1007,7 @@ The rules that keep it a band rather than a second calculation hiding in the
 same block:
 
 - The only *binding* in scope is **`value`** -- this figure's own answer.
-  Reading a set or a `combine` source here would be a second calculation
+  Reading a set or a rollup's source here would be a second calculation
   sharing the first one's name and version.
 - A threshold figure must **share this figure's scope, dimension and
   grain**, and answer in the **same unit**. The join is subject-key equality:
@@ -1243,8 +1289,8 @@ check. The declared boundary is what turns the statistic into a claim.
 
 Outside a bucketed figure it is refused -- the population would be everything
 ever collected, so the number drifts with the data's age and nobody can say
-what it is a median *of*. Over a combined figure it is refused as the mean of
-means it would be.
+what it is a median *of*. Over a rollup it is refused as the mean of means it
+would be.
 
 ### Reading it back
 
@@ -1359,7 +1405,7 @@ group shop_order.drops_by_month   from (courier_id, delivered_at by month in sho
 group shop_order.drops_by_quarter from (courier_id, delivered_at by quarter in shop_courier.timezone)
 
 # Deliveries per courier per day.
-figure shop_courier.daily_drops:
+figure shop_courier.daily_drops bucketed:
     display "{shop_courier} deliveries that day"
     depends:
         done = shop_order.drops_by_day:{shop_courier}
@@ -1376,7 +1422,7 @@ figure shop_courier.monthly_drops bucketed:
         count(done)
 
 # Deliveries per courier per calendar quarter.
-figure shop_courier.quarterly_drops:
+figure shop_courier.quarterly_drops bucketed:
     display "{shop_courier} deliveries that quarter"
     depends:
         done = shop_order.drops_by_quarter:{shop_courier}
@@ -1582,14 +1628,34 @@ that figure's buckets, so a goal cut a different way has labels the window
 never selects. A **live** reading has no window at all, so its threshold is
 one value per subject and a sequenced figure is refused there.
 
-There is no direction and no unit. The direction was a second vocabulary for
-what the comparison operator already says. The unit existed because a dial is
-a bare number that does not know what it measures, so the definition had to
-say whether 5 meant minutes or days -- and getting it wrong banded every row
-good for ever at 1,440 times the intended threshold. A figure carries its own
-unit and the checker compares the two, so the mistake is unwritable rather
-than refused. What is hashed is the ladder itself, and `on` unless it is the
-default.
+There is no direction: it was a second vocabulary for what the comparison
+operator already says.
+
+**A threshold about a span of time says what scale it is written in.** Where
+the figure being judged answers a `duration` or an `effort` -- both stored in
+seconds -- a rung writes `when value >= 6.5 days`, or, reading a record,
+`when value >= shop_courier.max_minutes minutes`. The scales are `seconds`,
+`minutes`, `hours`, `days` and `weeks`, each a plain multiple of a second.
+
+This is the one clause the retired `band low against <dial> in minutes` had
+that was worth keeping, and it was removed with the dial on the argument that
+a figure carries its own unit for the checker to compare. That is true when
+the threshold *is* a figure, and false of both roads that replaced the dial
+for the common case: a fact field is structural by design (`max_minutes as
+number` claims a shape and never a meaning) and a literal claims nothing at
+all. So a duration in seconds could be judged against a number meaning
+minutes and be wrong by sixty for ever -- the dial's exact failure, on the
+path this guide recommends.
+
+The scale is refused on any other unit, by the rule the rest of the language
+follows: declare what a reader downstream would otherwise get silently wrong,
+never what the declaration already says. A count of deliveries is a tally,
+and `3 days` beside it is a second claim about what the number measures. It
+is also a *spelling* rather than a semantic -- folded to seconds before
+anything is hashed -- so `168 hours` and `7 days` are one definition with one
+version.
+
+What is hashed is the ladder itself, and `on` unless it is the default.
 
 ---
 
@@ -1611,7 +1677,7 @@ projection work_issue.item:
         age_days in days = days from status_changed to now
         stuck in count =
             when active == 0 then 0
-            when age_days >= thresholds.longWipDays then 1
+            when age_days >= 14 then 1
             otherwise 0
 
     flag issue-long-wip when stuck == 1:
@@ -1760,9 +1826,9 @@ rows earned a flag with nothing in the row to say so.
 instants, either of which may be `now`. It is the clock, and the rule the
 clock has always had is that a *stored* value may not read one; a projection
 stores nothing, so the question does not arise. Days rather than seconds
-because every calendar dial is in days, and the first definition that forgot
-to divide by 86,400 would compare seconds against days and read as never
-crossing. Signed, so "overdue by three" and "three days left" are one
+because a written threshold about an age is written in days -- "fourteen" is
+what somebody says -- and the first definition that forgot to divide by 86,400
+would compare seconds against days and read as never crossing. Signed, so "overdue by three" and "three days left" are one
 expression. Both ends must be moments -- a `date` field, a `moment` read, or
 `now`.
 
@@ -1955,7 +2021,7 @@ its own version and provenance exactly as it would served alone.
 **A bundle defines no calculation.** Members are names plus arguments,
 nothing else -- no `depends`, no `calculate`, no unit, no band, no
 cross-member arithmetic of any kind. A number derived from two members is a
-`combine` figure's job; a trend inside one window is the reading's own
+rollup figure's job; a trend inside one window is the reading's own
 `delta`. Serving a bundle *triggers* evaluation of its
 members, and every rule that makes a number trustworthy stays in the member's
 own definition and hash.
@@ -2119,7 +2185,7 @@ What *is* hashed, and why each one had to be:
 | the full spec of every measure it names | the same integer reading "5d" or "5" is a scale change |
 | the calculation, ladders and all | it is the number |
 | `across` | one value per subject becomes one per pair; the stored values mean something else |
-| a figure's `band:` ladder, thresholds and all | the band is one of the answers the figure gives -- and it costs nothing to move, since no value is stored under it. A named figure hashes as a figure, distinctly from a settings path of the same spelling, so the two can never be swapped under a version claiming nothing moved |
+| a figure's `band:` ladder, thresholds and all | the band is one of the answers the figure gives -- and it costs nothing to move, since no value is stored under it. A named figure hashes as a figure, distinctly from a subject-field read of the same spelling, so the two can never be swapped under a version claiming nothing moved |
 | a rollup's **source version** | redefine the parts and the total must rebuild, or it reads a number derived from a definition that no longer exists |
 | a reading's statistics and `requires` floor, written or defaulted | a floor applied at read time would let two engines render one version differently |
 | a reading's band ladder and its `on` (unless the default mean) | the band is the verdict, and a reading that starts wording it differently is a different definition |
@@ -2185,11 +2251,13 @@ The ones most worth recognising, in the checker's own words:
 - *"...names no group addressed by `{scope}`, so it has no subjects"* /
   *"...is fanned out by more than one group"* -- exactly one group fans a
   figure out.
-- *"...has both a depends and a combine block"* -- a population of records
-  and a total of another figure's parts, with no rule for how they relate.
-- *"...binds X in a combine block, and combine adds up the parts of a figure
-  split across a dimension"* -- to read one figure's value, name it in the
-  calculation.
+- *"...names a population in `depends` and rolls up another figure's parts
+  in the same calculation"* -- two populations with no rule for how they
+  relate.
+- *"...has a combine block, and there is no such block any more"* -- with the
+  one line it becomes.
+- *"...adds up X, which is not split across anything"* -- a rollup of an
+  undimensioned figure totals a single value and looks right for ever.
 - *"...takes a name that <kind> already has as a field"* -- both are read as
   `<kind>.<name>`, so one spelling would answer two things.
 - *"...lists M, which is measured to now"* / *"...measures days from ... to
@@ -2258,15 +2326,19 @@ The ones most worth recognising, in the checker's own words:
 - *"summary ... binds 'x', which is already a value of ..."* / *"Only a
   number may be summed"* / *"...reads 'x', which nothing binds"* -- the
   summary's namespace and typing rules.
-- *"...is not a setting a group may name. Those are: ..."* -- the one
-  surviving settings list, enforced at the position that pays its cost.
+- *"...reads its calendar from "x", which is not a fact kind"* -- a calendar
+  is a field on the subject's own record, so it names a kind and a field.
+- *"...is fanned out by P, but G reads its calendar from Q.field"* -- the
+  same rule at the figure, which is the only place that knows which kind the
+  group's subject keys belong to.
 - *"... is a dotted name, so it reads a tenant dial"* on an age filter --
-  refused at lex time, with both answers: read the threshold off the record's
-  owner, or write the number of days.
-- *"...band compares against "x", which is a tenant dial"* -- a threshold
-  outside the fact stream is the one number on a card nothing can cite. The
-  refusal carries the rewrite, because an author staring at a definition that
-  worked yesterday needs to be told what to write instead.
+  with both answers: read the threshold off the record's owner, or write the
+  number of days.
+- *"...band compares against "x", which is not a figure declared before it"*
+  (a reading says *"which is not a figure"*) -- a threshold outside the fact
+  stream is the one number on a card nothing can cite. The refusal carries
+  the rewrite, because an author staring at a definition that worked
+  yesterday needs to be told what to write instead.
 - *"...band compares against F, which holds one value per day where this
   figure holds one per month"* -- a band and the number it judges share a
   bucketing. Left to compile, the two subject keys never meet and every row
@@ -2277,8 +2349,13 @@ The ones most worth recognising, in the checker's own words:
 - *"...band compares against F bare, and it holds one value per month"* --
   name the coordinate: `F:{bucket}`.
 - *"a band is a ladder now, not a direction and a dial"* -- the retired
-  `band low against <dial> in minutes` clause, refused at lex time with the
-  rewrite.
+  `band low against <dial> in minutes` clause, refused by the parser with the
+  rewrite, on a figure and on a reading alike.
+- *"...answers a duration, which is stored in seconds, and its band compares
+  against 561600 with no scale"* -- and the message does the division, because
+  the whole point is that nobody reads 561600 as six and a half days.
+- *"...band compares against 3 days, and the figure answers a count"* -- the
+  same rule from the other side.
 - *"bundle ... names X as a figure, but it is a projection"* -- a member is
   written under its own keyword, so what travels is never a surprise.
 - *"bundle ... names X, which is time-keyed... declare a reading over it"* /
@@ -2312,7 +2389,7 @@ construct nobody has checked.
 | `key of <kind>` on a fact field | the correlation is the group's `through` claim; on the fact it would be declared twice, and nothing in a record marks a field as special |
 | a unit on a fact field | what a number means is the measure's claim; a fact is structural, and grams filed as a `count` would compile |
 | a list of scalars in a fact | no construct can read one -- a predicate cannot test membership -- and a declared-but-unreadable field is a construct nobody has checked |
-| `work_hours` as a threshold unit | as shipped it was a synonym for `hours`; doing it honestly is a working calendar |
-| negative literals | a negative threshold is a dial; a negative value is a subtraction |
+| `work_hours` as a scale | as shipped it was a synonym for `hours` -- 3,600 seconds, with a docstring claiming a working day mattered and nothing that made it. Doing it honestly is a working calendar, and doing it dishonestly is a dial wearing a keyword |
+| negative literals | `-` already means subtraction *and* set difference, so `mine -3` would parse two ways depending on a space. A negative value comes out of a subtraction; a negative threshold is written the other way up |
 | `:{bucket - 1}` and other offsets | an answer needing a bucket outside the population in view cannot be checked against the response that carries it; the change between adjacent buckets is `delta`, where the range bounds it |
 | a unit inherited from a fact field | the fact layer is structural, so there is nothing there to inherit; a declared-field read names its unit because nothing can derive it |
